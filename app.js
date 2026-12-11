@@ -131,11 +131,16 @@ async function rpc(method,params){
   if(!r.ok) throw new Error('RPC '+r.status);
   const j=await r.json(); if(j.error) throw new Error(j.error.message); return j.result;
 }
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function fetchLive(){
-  const [cats, markets, trending, epoch, perf, supply] = await Promise.all([
-    cgFetch('/coins/categories'),
-    cgFetch('/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=100&page=1&price_change_percentage=24h'),
-    cgFetch('/search/trending'),
+  // Sequential CoinGecko calls with spacing: bursting 3 public calls trips rate limits.
+  const cats = await cgFetch('/coins/categories');
+  await sleep(1200);
+  const markets = await cgFetch('/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=100&page=1&price_change_percentage=24h');
+  await sleep(1200);
+  let trending={coins:[]};
+  try{ trending = await cgFetch('/search/trending'); }catch(e){ /* attention layer optional */ }
+  const [epoch, perf, supply] = await Promise.all([
     rpc('getEpochInfo'), rpc('getRecentPerformanceSamples',[1]), rpc('getSupply')
   ]);
   const solCats = cats.filter(c=>/solana|depin/i.test(c.id+' '+c.name) && (c.market_cap||0)>0)
