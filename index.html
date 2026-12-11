@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SolBrief — Solana Sector Rotation & Daily Market Brief</title>
+<meta name="description" content="SolBrief turns CoinGecko Solana market data and live Solana network stats into a one-page daily brief: sector rotation, movers, trending, and a shareable Markdown recap.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="masthead-inner">
+    <div>
+      <h1>SolBrief</h1>
+      <p class="tagline">Solana sector rotation &amp; the daily market brief, in one page.</p>
+    </div>
+    <div class="masthead-meta">
+      <span id="dataBadge" class="badge badge-loading">Loading data…</span>
+      <span id="updatedAt" class="updated"></span>
+    </div>
+  </div>
+  <nav class="tabs" aria-label="Sections">
+    <a href="#rotation">Sector rotation</a>
+    <a href="#movers">Movers</a>
+    <a href="#trending">Trending</a>
+    <a href="#network">Network</a>
+    <a href="#brief">Daily brief</a>
+  </nav>
+</header>
+
+<main>
+  <section class="lede" aria-label="Headline">
+    <h2 id="headline">Reading the Solana market…</h2>
+    <p id="ledeText" class="lede-text">Fetching sector, mover and network data.</p>
+    <div class="kpi-row" id="kpiRow"></div>
+  </section>
+
+  <section id="rotation" class="panel">
+    <div class="panel-head">
+      <h3>Sector rotation</h3>
+      <p>Solana-linked CoinGecko categories ranked by a transparent rotation score:
+      24h market-cap momentum (60%) + volume intensity (40%). Share = sector market cap
+      as a percentage of all tracked Solana sectors.</p>
+    </div>
+    <div id="sectorChart" class="sector-chart" aria-label="Sector share chart"></div>
+    <div class="table-wrap"><table id="sectorTable">
+      <thead><tr><th>#</th><th>Sector</th><th>Market cap</th><th>Share</th><th>24h</th><th>Volume 24h</th><th>Rotation</th><th>Signal</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <section id="movers" class="panel two-col">
+    <div>
+      <div class="panel-head"><h3>Top gainers · 24h</h3><p>Solana-ecosystem tokens, min. $1M market cap.</p></div>
+      <ol id="gainers" class="mover-list"></ol>
+    </div>
+    <div>
+      <div class="panel-head"><h3>Top losers · 24h</h3><p>Same universe, other direction.</p></div>
+      <ol id="losers" class="mover-list"></ol>
+    </div>
+  </section>
+
+  <section id="trending" class="panel">
+    <div class="panel-head"><h3>Trending searches</h3><p>What CoinGecko users are searching right now — attention often leads volume.</p></div>
+    <div id="trendingRow" class="chip-row"></div>
+  </section>
+
+  <section id="network" class="panel">
+    <div class="panel-head">
+      <h3>Solana network, live</h3>
+      <p>Read directly from Solana mainnet via public JSON-RPC (<code>getEpochInfo</code>,
+      <code>getRecentPerformanceSamples</code>, <code>getSupply</code>). Read-only; no wallet needed.</p>
+    </div>
+    <div class="kpi-row" id="networkRow"></div>
+  </section>
+
+  <section id="brief" class="panel brief-panel">
+    <div class="panel-head">
+      <h3>Your daily brief</h3>
+      <p>One click turns everything above into a shareable one-page recap for a newsletter, X post or team chat.</p>
+    </div>
+    <div class="brief-actions">
+      <button id="genBrief" type="button">Generate brief</button>
+      <button id="copyBrief" type="button" disabled>Copy Markdown</button>
+      <button id="printBrief" type="button" disabled>Print / save PDF</button>
+      <span id="copyStatus" class="copy-status" role="status"></span>
+    </div>
+    <article id="briefOut" class="brief-out"><p class="muted">Press “Generate brief” once data has loaded.</p></article>
+  </section>
+
+  <section class="panel settings">
+    <div class="panel-head"><h3>Data settings</h3>
+    <p>Works out of the box on CoinGecko's public endpoints (5-minute cache). If you hit rate limits,
+    paste your own free CoinGecko demo API key — it is stored only in this browser's localStorage and never sent anywhere except CoinGecko.</p></div>
+    <label>CoinGecko demo API key (optional)
+      <input id="apiKey" type="password" autocomplete="off" placeholder="CG-…">
+    </label>
+    <button id="saveKey" type="button">Save &amp; refresh</button>
+    <button id="clearKey" type="button">Clear</button>
+  </section>
+</main>
+
+<footer>
+  <p>Market data by <a href="https://www.coingecko.com/en/api" rel="noopener">CoinGecko API</a> ·
+  Network data via Solana public RPC · Built for the CoinGecko × Superteam Long Tail hackathon (Analytics, Data &amp; Media track).
+  AI tools assisted development; all figures come from the live APIs above or are clearly labelled demo data. Not financial advice.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
