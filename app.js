@@ -5,7 +5,7 @@
    only in localStorage and sent only to CoinGecko as x-cg-demo-api-key. */
 
 const CG = 'https://api.coingecko.com/api/v3';
-const RPC = 'https://api.mainnet-beta.solana.com';
+const RPCS = ['https://api.mainnet-beta.solana.com','https://solana-rpc.publicnode.com'];
 const CACHE_KEY = 'solbrief-cache-v1';
 const KEY_KEY = 'solbrief-cg-demo-key';
 const CACHE_TTL = 5 * 60 * 1000;
@@ -146,10 +146,16 @@ async function cgFetch(path, attempts){
   throw lastErr;
 }
 async function rpc(method,params){
-  const r=await fetch(RPC,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:params||[]})});
-  if(!r.ok) throw new Error('RPC '+r.status);
-  const j=await r.json(); if(j.error) throw new Error(j.error.message); return j.result;
+  let lastErr;
+  for(const url of RPCS){
+    try{
+      const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:params||[]})});
+      if(!r.ok) throw new Error('RPC '+r.status);
+      const j=await r.json(); if(j.error) throw new Error(j.error.message); return j.result;
+    }catch(e){ lastErr=e; }
+  }
+  throw lastErr;
 }
 async function fetchNetwork(){
   const [epoch, perf, supply] = await Promise.all([
