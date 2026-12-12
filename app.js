@@ -31,7 +31,9 @@ const DEMO = {
     {symbol:'bonk',name:'Bonk',current_price:0.000021,market_cap:1.5e9,total_volume:2.6e8,price_change_percentage_24h:14.2},
     {symbol:'wif',name:'dogwifhat',current_price:1.94,market_cap:1.9e9,total_volume:3.1e8,price_change_percentage_24h:-6.3},
     {symbol:'render',name:'Render',current_price:5.62,market_cap:2.9e9,total_volume:1.4e8,price_change_percentage_24h:5.4},
-    {symbol:'hnt',name:'Helium',current_price:4.88,market_cap:8.6e8,total_volume:2.2e7,price_change_percentage_24h:-2.9}
+    {symbol:'hnt',name:'Helium',current_price:4.88,market_cap:8.6e8,total_volume:2.2e7,price_change_percentage_24h:-2.9},
+    {symbol:'jto',name:'Jito',current_price:2.14,market_cap:6.7e8,total_volume:4.1e7,price_change_percentage_24h:-8.1},
+    {symbol:'orca',name:'Orca',current_price:3.05,market_cap:4.4e8,total_volume:1.9e7,price_change_percentage_24h:-5.6}
   ],
   trending: ['Solana','Jupiter','Bonk','Raydium','Pyth Network','dogwifhat','Render'],
   network: {slot: 312456789, epoch: 724, slotIndex: 210334, slotsInEpoch: 432000, tps: 2840, supply: 5.92e8, circulating: 5.28e8}
@@ -71,7 +73,8 @@ function analyseSectors(categories){
 function movers(markets){
   const pool = markets.filter(m=>(m.market_cap||0)>=1e6 && m.price_change_percentage_24h!=null);
   const sorted = [...pool].sort((a,b)=>b.price_change_percentage_24h-a.price_change_percentage_24h);
-  return {gainers:sorted.slice(0,5), losers:sorted.slice(-5).reverse()};
+  return {gainers:sorted.filter(m=>m.price_change_percentage_24h>0).slice(0,5),
+          losers:sorted.filter(m=>m.price_change_percentage_24h<0).slice(-5).reverse()};
 }
 function headlineFor(sectors, mv){
   if(!sectors.length) return 'Solana market data unavailable right now.';
@@ -118,12 +121,29 @@ function buildBrief(d){
   return lines.join('\n');
 }
 
-async function cgFetch(path){
-  const headers={}; const key=localStorage.getItem(KEY_KEY);
-  if(key) headers['x-cg-demo-api-key']=key;
-  const r=await fetch(CG+path,{headers});
-  if(!r.ok) throw new Error('CoinGecko '+r.status);
-  return r.json();
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function cgFetch(path, attempts){
+  const tries = attempts || 3;
+  let lastErr;
+  for(let i=0;i<tries;i++){
+    try{
+      const headers={}; const key=localStorage.getItem(KEY_KEY);
+      if(key) headers['x-cg-demo-api-key']=key;
+      const r=await fetch(CG+path,{headers});
+      if(r.ok) return r.json();
+      lastErr=new Error('CoinGecko '+r.status);
+      if(r.status!==429 && r.status<500) throw lastErr;
+      if(i<tries-1){
+        const ra=parseInt(r.headers.get('retry-after')||'',10);
+        await sleep(isFinite(ra)?Math.min(ra,15)*1000:(i===0?2500:6000));
+      }
+    }catch(e){
+      lastErr=e;
+      if(i<tries-1 && !/^CoinGecko 4(?!29)/.test(String(e.message))) await sleep(i===0?2500:6000);
+      else if(i<tries-1) throw e;
+    }
+  }
+  throw lastErr;
 }
 async function rpc(method,params){
   const r=await fetch(RPC,{method:'POST',headers:{'Content-Type':'application/json'},
@@ -131,30 +151,37 @@ async function rpc(method,params){
   if(!r.ok) throw new Error('RPC '+r.status);
   const j=await r.json(); if(j.error) throw new Error(j.error.message); return j.result;
 }
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function fetchNetwork(){
+  const [epoch, perf, supply] = await Promise.all([
+    rpc('getEpochInfo'), rpc('getRecentPerformanceSamples',[1]), rpc('getSupply')
+  ]);
+  const sample=perf&&perf[0];
+  return {slot:epoch.absoluteSlot, epoch:epoch.epoch, slotIndex:epoch.slotIndex,
+    slotsInEpoch:epoch.slotsInEpoch,
+    tps: sample? sample.numTransactions/Math.max(1,sample.samplePeriodSecs):0,
+    supply:supply.value.total/1e9, circulating:supply.value.circulating/1e9};
+}
 async function fetchLive(){
-  // Sequential CoinGecko calls with spacing: bursting 3 public calls trips rate limits.
+  // Solana RPC is independent of CoinGecko: start it now, never let either
+  // source's failure drag the other into demo fallback.
+  const networkPromise = fetchNetwork().catch(()=>null);
+  // Sequential CoinGecko calls with spacing + retry/backoff on 429/5xx:
+  // bursting public calls trips rate limits. Core calls first, trending last.
   const cats = await cgFetch('/coins/categories');
   await sleep(1200);
   const markets = await cgFetch('/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=100&page=1&price_change_percentage=24h');
   await sleep(1200);
   let trending={coins:[]};
-  try{ trending = await cgFetch('/search/trending'); }catch(e){ /* attention layer optional */ }
-  const [epoch, perf, supply] = await Promise.all([
-    rpc('getEpochInfo'), rpc('getRecentPerformanceSamples',[1]), rpc('getSupply')
-  ]);
+  try{ trending = await cgFetch('/search/trending',2); }catch(e){ /* attention layer optional */ }
   const solCats = cats.filter(c=>/solana|depin/i.test(c.id+' '+c.name) && (c.market_cap||0)>0)
     .sort((a,b)=>b.market_cap-a.market_cap).slice(0,10)
     .map(c=>({id:c.id,name:c.name,market_cap:c.market_cap,
       market_cap_change_24h:c.market_cap_change_24h,volume_24h:c.volume_24h}));
   if(!solCats.length || !markets.length) throw new Error('empty data');
-  const sample=perf&&perf[0];
+  const network = await networkPromise;
   return {demo:false, categories:solCats, markets,
     trending:(trending.coins||[]).map(c=>c.item&&c.item.name).filter(Boolean),
-    network:{slot:epoch.absoluteSlot, epoch:epoch.epoch, slotIndex:epoch.slotIndex,
-      slotsInEpoch:epoch.slotsInEpoch,
-      tps: sample? sample.numTransactions/Math.max(1,sample.samplePeriodSecs):0,
-      supply:supply.value.total/1e9, circulating:supply.value.circulating/1e9}};
+    network: network || DEMO.network, networkLive: !!network};
 }
 async function loadData(){
   try{
@@ -170,7 +197,9 @@ async function loadData(){
       const cached=JSON.parse(localStorage.getItem(CACHE_KEY)||'null');
       if(cached) return {...cached.data, cached:true, stale:true};
     }catch(_){}
-    return DEMO;
+    // CoinGecko unavailable: demo market data, but still show live Solana RPC.
+    const network = await fetchNetwork().catch(()=>null);
+    return network ? {...DEMO, network, networkLive:true} : DEMO;
   }
 }
 
@@ -206,13 +235,13 @@ function render(d){
     <td><span class="signal ${s.signal.includes('in')?'up':s.signal.includes('out')?'down':''}">${esc(s.signal)}</span></td></tr>`).join('');
   const moverLi=m=>`<li><span>${esc(m.name)} <span class="sym">${esc(m.symbol)}</span><br><span class="sym">${fmtPrice(m.current_price)} · ${fmtUSD(m.market_cap)}</span></span>
     <span class="${m.price_change_percentage_24h>=0?'up':'down'}">${fmtPct(m.price_change_percentage_24h)}</span></li>`;
-  document.getElementById('gainers').innerHTML=mv.gainers.map(moverLi).join('');
-  document.getElementById('losers').innerHTML=mv.losers.map(moverLi).join('');
+  document.getElementById('gainers').innerHTML=mv.gainers.map(moverLi).join('')||'<li class="muted">No gainers in the last 24h.</li>';
+  document.getElementById('losers').innerHTML=mv.losers.map(moverLi).join('')||'<li class="muted">No losers in the last 24h.</li>';
   document.getElementById('trendingRow').innerHTML=d.trending.slice(0,10).map((t,i)=>
     `<span class="chip"><b>#${i+1}</b> ${esc(t)}</span>`).join('')||'<span class="muted">No trending data.</span>';
   if(d.network){const n=d.network;
     document.getElementById('networkRow').innerHTML=[
-      ['Current slot',n.slot.toLocaleString('en-US'),'mainnet-beta'],
+      ['Current slot',n.slot.toLocaleString('en-US'),d.networkLive===false?'demo placeholder':'mainnet-beta · live RPC'],
       ['Epoch',String(n.epoch),Math.round(n.slotIndex/n.slotsInEpoch*100)+'% through'],
       ['Throughput','~'+Math.round(n.tps).toLocaleString('en-US')+' TPS','latest performance sample'],
       ['Circulating SOL',(n.circulating/1e6).toFixed(1)+'M','of '+(n.supply/1e6).toFixed(1)+'M total']
